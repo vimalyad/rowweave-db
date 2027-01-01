@@ -40,5 +40,19 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all -- -D warnings
 
-      - name: cargo test (lib only)
-        run: cargo test --lib --all
+      - name: Workspace tests including adapter and integration suites
+        run: cargo test --workspace --locked
+
+      - name: Three-peer benchmark smoke test
+        timeout-minutes: 5
+        run: |
+          cargo build --locked -p adapter
+          cd bench-harness/bench-p01-crdt
+          python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --long-run-ops 50 --out smoke_report.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("smoke_report.json").read_text())
+          if report["l3_final_score"]["value"] != 1.0:
+              raise SystemExit(f"Benchmark regression: {report['l3_final_score']}")
+          PY

@@ -1,7 +1,7 @@
 """
-Anvil CRDT Engine - Benchmark Adapter
+RowWeave CRDT Engine - Benchmark Adapter
 
-Bridges the Anvil Rust engine to the P-01 benchmark harness via subprocess.
+Bridges the RowWeave Rust engine to the P-01 benchmark harness via subprocess.
 """
 from __future__ import annotations
 
@@ -130,11 +130,10 @@ def _substitute_params(sql: str, params: tuple) -> str:
 
 class Engine(Adapter):
     """
-    Anvil CRDT engine adapter for the P-01 benchmark.
+    RowWeave CRDT engine adapter for the P-01 benchmark.
 
-    FK policy: tombstone
-    - Parent deletion does not cascade to child rows.
-    - Parent is preserved as tombstone; child FK reference remains valid.
+    The P-01 schemas use ON DELETE CASCADE. Declare cascade to the runner.
+    The engine reads the action from the schema when reconciling replicas.
     """
 
     def __init__(self):

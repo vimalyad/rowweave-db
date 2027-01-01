@@ -3,10 +3,10 @@
 //!
 //! Guarantees:
 //! - Local transaction atomicity: all ops commit or none do
-//! - Crash-safe: uncommitted ops are discarded on recovery
+//! - In-memory staging only, no persistence or crash recovery
 //! - No distributed ACID, no global serializable isolation
 
-use core::error::CrdtResult;
+use core::error::{CrdtError, CrdtResult};
 use core::types::{Row, RowId, TableId, Tombstone};
 
 #[derive(Debug, Clone)]
@@ -80,21 +80,57 @@ pub fn apply_transaction(
     storage: &mut storage::StorageEngine,
     tombstones: &mut crdt::TombstoneStore,
 ) -> CrdtResult<()> {
+    // The standalone transaction API stages both stores together. SQL statement
+    // execution has its own path. Existing tables are required for this API.
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let mut rows = storage.clone();
+    let mut deletes = tombstones.clone();
     for op in ops {
+        let table = match &op {
+            WriteOp::Upsert { table_id, .. } | WriteOp::Delete { table_id, .. } => table_id,
+        };
+        if !rows.table_exists(table) {
+            return Err(CrdtError::TableNotFound(table.clone()));
+        }
         match op {
             WriteOp::Upsert { table_id, row } => {
-                storage.upsert_row(&table_id, row)?;
+                if deletes.contains(&table_id, &row.id) || row.deleted {
+                    return Err(CrdtError::StorageError(
+                        "cannot upsert a deleted row".into(),
+                    ));
+                }
+                rows.upsert_row(&table_id, row)?;
             }
             WriteOp::Delete {
-                table_id: _,
-                row_id: _,
+                table_id,
+                row_id,
                 tombstone,
             } => {
-                tombstones.insert(tombstone);
-                // Row should already be tombstoned in storage by the caller
+                if tombstone.table_id != table_id || tombstone.row_id != row_id {
+                    return Err(CrdtError::StorageError("tombstone key mismatch".into()));
+                }
+                let mut row = rows
+                    .get_row(&table_id, &row_id)
+                    .cloned()
+                    .ok_or(CrdtError::RowNotFound(row_id))?;
+                if row
+                    .delete_version
+                    .as_ref()
+                    .is_some_and(|v| *v > tombstone.version)
+                {
+                    continue;
+                }
+                row.deleted = true;
+                row.delete_version = Some(tombstone.version.clone());
+                rows.upsert_row(&table_id, row)?;
+                deletes.insert(tombstone);
             }
         }
     }
+    *storage = rows;
+    *tombstones = deletes;
     Ok(())
 }
 
@@ -126,6 +162,49 @@ mod tests {
         apply_transaction(ops, &mut storage, &mut ts).unwrap();
 
         assert!(storage.get_visible_row("t", "r1").is_some());
+    }
+
+    fn tombstone() -> Tombstone {
+        Tombstone {
+            table_id: "t".into(),
+            row_id: "r1".into(),
+            version: Version::new(2, "A"),
+        }
+    }
+
+    #[test]
+    fn failure_after_delete_leaves_both_stores_unchanged() {
+        let mut storage = StorageEngine::new();
+        storage.create_table("t");
+        storage.upsert_row("t", make_row("r1")).unwrap();
+        let mut ts = TombstoneStore::new();
+        let mut txn = Transaction::new();
+        txn.buffer_delete("t", "r1", tombstone());
+        txn.buffer_upsert("missing", make_row("r2"));
+        assert!(matches!(
+            apply_transaction(txn.commit(), &mut storage, &mut ts),
+            Err(CrdtError::TableNotFound(_))
+        ));
+        assert!(storage.get_visible_row("t", "r1").is_some());
+        assert!(!storage.table_exists("missing"));
+        assert!(!ts.contains("t", "r1"));
+    }
+
+    #[test]
+    fn delete_sees_prior_upsert_and_hides_row_on_commit() {
+        let mut storage = StorageEngine::new();
+        storage.create_table("t");
+        let mut ts = TombstoneStore::new();
+        let mut txn = Transaction::new();
+        txn.buffer_upsert("t", make_row("r1"));
+        txn.buffer_delete("t", "r1", tombstone());
+        apply_transaction(txn.commit(), &mut storage, &mut ts).unwrap();
+        assert!(storage.get_visible_row("t", "r1").is_none());
+        assert_eq!(
+            storage.get_row("t", "r1").unwrap().delete_version,
+            Some(tombstone().version)
+        );
+        assert!(ts.contains("t", "r1"));
     }
 
     #[test]

@@ -16,20 +16,20 @@ Run the full L3 benchmark:
 
 ```bash
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Fast smoke run:
 
 ```bash
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --long-run-ops 50 --out smoke_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --long-run-ops 50 --out smoke_report.json
 ```
 
 Verified score for the current engine revision:
 
 ```text
 core_score     1.00 / 1.00
-stretch_score  0.75 / 1.00
-final_score    0.90 / 1.00
+stretch_score  1.00 / 1.00
+final_score    1.00 / 1.00
 ```

@@ -1,11 +1,11 @@
 """
-Anvil Demo — Peer A (Laptop 1)
+RowWeave Demo — Peer A (Laptop 1)
 
 Peer A owns the users table seed data and some orders.
 Run this BEFORE syncing with other peers.
 
 Usage:
-    cd udaan-relational-database
+    cd rowweave-db
     python3 scripts/peer_a.py
 
 Output: peer_a_state.json — A's local snapshot before sync

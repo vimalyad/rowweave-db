@@ -1,11 +1,11 @@
 """
-Anvil Demo — Peer D (Laptop 4)
+RowWeave Demo — Peer D (Laptop 4)
 
 Peer D concurrently updates the same column as Peer A on the same row,
 demonstrating LWW cell-level conflict resolution. Also inserts new data.
 
 Usage:
-    cd udaan-relational-database
+    cd rowweave-db
     python3 scripts/peer_d.py
 
 Output: peer_d_state.json — D's local snapshot before sync

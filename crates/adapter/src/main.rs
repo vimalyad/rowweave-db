@@ -1,4 +1,4 @@
-//! Anvil CRDT Engine — subprocess adapter binary.
+//! RowWeave CRDT Engine — subprocess adapter binary.
 //! Reads JSON-RPC style commands from stdin, writes responses to stdout.
 //! This bridges the Python benchmark harness to the Rust engine.
 

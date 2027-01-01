@@ -1,11 +1,11 @@
 """
-Anvil Demo — Peer C (Laptop 3)
+RowWeave Demo — Peer C (Laptop 3)
 
 Peer C deletes a user (tombstone) while peer A has inserted an order
 for that user — demonstrates FK tombstone policy.
 
 Usage:
-    cd udaan-relational-database
+    cd rowweave-db
     python3 scripts/peer_c.py
 
 Output: peer_c_state.json — C's local snapshot before sync

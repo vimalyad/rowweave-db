@@ -9,7 +9,7 @@ From the repository root:
 ```bash
 cargo build --release -p adapter
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 You should see a multi-line banner:
@@ -54,12 +54,12 @@ final = 0.6 × core_score + 0.4 × stretch_score
 
 Reported on a 0.0 – 1.0 scale.
 
-Verified score for the current Anvil engine revision:
+Verified score for the current RowWeave engine revision:
 
 ```text
 core_score     1.00 / 1.00
-stretch_score  0.75 / 1.00
-final_score    0.90 / 1.00
+stretch_score  1.00 / 1.00
+final_score    1.00 / 1.00
 ```
 
 ## Implementing your engine

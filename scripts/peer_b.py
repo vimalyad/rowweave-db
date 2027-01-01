@@ -1,11 +1,11 @@
 """
-Anvil Demo — Peer B (Laptop 2)
+RowWeave Demo — Peer B (Laptop 2)
 
 Peer B inserts new users and updates a city that A also updated —
 demonstrating LWW conflict resolution after sync.
 
 Usage:
-    cd udaan-relational-database
+    cd rowweave-db
     python3 scripts/peer_b.py
 
 Output: peer_b_state.json — B's local snapshot before sync

@@ -1,11 +1,11 @@
 """
-Anvil CRDT Engine — Python Benchmark Adapter
+RowWeave CRDT Engine — Python Benchmark Adapter
 
 Bridges the benchmark harness (adapter.py interface) to the Rust engine
 via subprocess JSON-RPC protocol.
 
 Usage:
-    python self_check.py --adapter adapter.adapter:Engine --fk-policy tombstone
+    python self_check.py --adapter adapter.adapter:Engine --fk-policy cascade
 """
 
 import json

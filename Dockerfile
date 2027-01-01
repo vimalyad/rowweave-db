@@ -1,7 +1,7 @@
-# Anvil - reproducible benchmark container.
+# RowWeave - reproducible benchmark container.
 #
-# Build: docker build -t anvil .
-# Run:   docker run --rm anvil
+# Build: docker build -t rowweave-db .
+# Run:   docker run --rm rowweave-db
 
 FROM rust:1.95-slim-bookworm AS builder
 
@@ -31,4 +31,4 @@ COPY adapter/ ./adapter/
 
 WORKDIR /app/bench-harness/bench-p01-crdt
 
-CMD ["python3", "run.py", "--adapter", "adapters.anvil:Engine", "--fk-policy", "tombstone", "--out", "-"]
+CMD ["python3", "run.py", "--adapter", "adapters.anvil:Engine", "--fk-policy", "cascade", "--out", "-"]

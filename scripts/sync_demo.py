@@ -1,5 +1,5 @@
 """
-Anvil Demo — Coordinator Sync Script
+RowWeave Demo — Coordinator Sync Script
 
 Loads all four peers' state files, merges them in the engine,
 syncs in a ring, and proves convergence with matching BLAKE3 hashes.
@@ -8,7 +8,7 @@ Run this AFTER all four laptops have run their peer scripts and shared
 their state JSON files into the repo root.
 
 Usage:
-    cd udaan-relational-database
+    cd rowweave-db
     python3 scripts/sync_demo.py
 
 What it demonstrates:

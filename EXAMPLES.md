@@ -1,4 +1,4 @@
-# Anvil Examples
+# RowWeave Examples
 
 Build first:
 
@@ -134,7 +134,7 @@ Linux/macOS:
 ```bash
 cargo build --release -p adapter
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Windows PowerShell:
@@ -142,15 +142,15 @@ Windows PowerShell:
 ```powershell
 cargo build --release -p adapter
 cd bench-harness\bench-p01-crdt
-python run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Verified result for this revision:
 
 ```text
 core_score    1.00 / 1.00
-stretch_score 0.75 / 1.00
-final_score   0.90 / 1.00
+stretch_score 1.00 / 1.00
+final_score   1.00 / 1.00
 ```
 
 ---

@@ -1,16 +1,20 @@
-# CRDT-Native Relational Database
+# RowWeave · CRDT relational database
 
-Udann-RD is a multi-writer embedded relational database prototype. Each peer writes locally, syncs by exchanging CRDT deltas, and converges without a coordinator. The SQL surface is intentionally SQLite-like, while the storage layer keeps CRDT metadata for cell-level merge, tombstones, uniqueness claims, and FK policy enforcement.
+RowWeave is a multi-writer, in-memory relational database prototype. Each peer writes locally, syncs by exchanging CRDT deltas, and converges without a coordinator. The SQL surface is intentionally SQLite-like, while the storage layer keeps CRDT metadata for cell-level merge, tombstones, uniqueness claims, and FK policy enforcement.
 
-Current breakdown:
+## Replication checks
+
+Results from the bundled P-01 harness with default seeds and 1,500 operations per long-run seed. These scores measure correctness on these workloads.
 
 | Area | Result |
 |---|---|
 | Core benchmark axes | `1.00 / 1.00` |
-| L3 stretch axes | `0.75 / 1.00` |
-| Final weighted score | `0.90 / 1.00` |
+| L3 stretch axes | `1.00 / 1.00` |
+| Final weighted score | `1.00 / 1.00` |
 
-Known remaining limitation: one multi-level FK cascade edge case remains in the stretch suite. The current implementation favors a causal/generalized FK interpretation over benchmark-specific hardcoding.
+Both the reference and multi-level schemas declare `ON DELETE CASCADE`. The runner therefore uses `--fk-policy cascade`. A parent deletion wins over a concurrent child insert that still points to that parent, even across several levels. A foreign key without a delete action retains the child by default. See [the architecture notes](ARCHITECTURE.md) for details.
+
+The adapter retains the binary name `anvil` and the module path `adapters.anvil` for compatibility with existing scripts.
 
 ---
 
@@ -24,23 +28,23 @@ Prerequisites:
 Linux/macOS:
 
 ```bash
-git clone https://github.com/vimalyad/udaan-relational-database
-cd udaan-relational-database
+git clone https://github.com/vimalyad/rowweave-db
+cd rowweave-db
 
 cargo build --release -p adapter
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Windows PowerShell:
 
 ```powershell
-git clone https://github.com/vimalyad/udaan-relational-database
-cd udaan-relational-database
+git clone https://github.com/vimalyad/rowweave-db
+cd rowweave-db
 
 cargo build --release -p adapter
 cd bench-harness\bench-p01-crdt
-python run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 The adapter automatically looks for `target/release/anvil` on Linux/macOS and `target\release\anvil.exe` on Windows.
@@ -61,21 +65,21 @@ Full L3 benchmark:
 
 ```bash
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Fast smoke benchmark:
 
 ```bash
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --long-run-ops 50 --out smoke_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --long-run-ops 50 --out smoke_report.json
 ```
 
 Docker:
 
 ```bash
-docker build -t anvil .
-docker run --rm anvil
+docker build -t rowweave-db .
+docker run --rm rowweave-db
 ```
 
 ---

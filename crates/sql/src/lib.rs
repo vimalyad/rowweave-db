@@ -4,6 +4,7 @@ pub mod schema;
 pub mod values;
 
 pub use executor::{
-    enforce_fk_cascades, enforce_uniqueness_tombstones, is_effective_unique_winner, SqlExecutor,
+    enforce_fk_cascades, enforce_uniqueness_tombstones, is_effective_unique_winner,
+    reconcile_constraints, SqlExecutor,
 };
 pub use parser::parse_sql;

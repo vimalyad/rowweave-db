@@ -12,7 +12,7 @@ use replication::ReplicaState;
 use sqlparser::ast::{
     self as ast, Expr, FromTable, SelectItem, SetExpr, Statement, TableFactor, TableObject,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct SqlExecutor;
 
@@ -389,12 +389,8 @@ impl SqlExecutor {
             replica.storage.upsert_row(&table_name, deleted)?;
         }
 
-        // 1. FK cascades: propagate deletion to children
-        enforce_fk_cascades(replica);
-        // 2. Tombstone uniqueness losers; cascade-deleted winners may promote their losers
-        enforce_uniqueness_tombstones(replica);
-        // 3. FK cascades again: cascade from newly tombstoned uniqueness losers
-        enforce_fk_cascades(replica);
+        // Child tables and uniqueness losers can change even on a local delete.
+        reconcile_constraints(replica, indexes, BTreeSet::new());
 
         Ok(QueryResult::empty())
     }
@@ -643,6 +639,20 @@ pub fn is_effective_unique_winner(
         .any(|l| l.version > *my_version)
 }
 
+/// Reconcile derived writes and rebuild only indexes that could have changed.
+pub fn reconcile_constraints(
+    replica: &mut ReplicaState,
+    indexes: &mut IndexManager,
+    mut changed: BTreeSet<TableId>,
+) {
+    changed.extend(enforce_fk_cascades(replica));
+    changed.extend(enforce_uniqueness_tombstones(replica));
+    changed.extend(enforce_fk_cascades(replica));
+    for table in changed {
+        indexes.rebuild_table(&table, replica.storage.all_rows(&table));
+    }
+}
+
 /// Orphan every uniqueness-loser row by setting its conflicting unique column(s) to NULL.
 ///
 /// After every sync, the uniqueness registry may designate some rows as losers. Rather than
@@ -656,7 +666,8 @@ pub fn is_effective_unique_winner(
 /// it keeps its original unique column value and becomes the new visible owner.
 ///
 /// Idempotent: rows already orphaned (unique col already NULL) are skipped.
-pub fn enforce_uniqueness_tombstones(replica: &mut replication::ReplicaState) {
+pub fn enforce_uniqueness_tombstones(replica: &mut replication::ReplicaState) -> BTreeSet<TableId> {
+    let mut changed = BTreeSet::new();
     let all_claims: Vec<core::types::UniquenessClaim> =
         replica.uniqueness.all_claims().cloned().collect();
 
@@ -718,11 +729,13 @@ pub fn enforce_uniqueness_tombstones(replica: &mut replication::ReplicaState) {
                             }
                         }
                     }
+                    changed.insert(claim.table_id.clone());
                     let _ = replica.storage.upsert_row(&claim.table_id, orphaned_row);
                 }
             }
         }
     }
+    changed
 }
 
 /// Apply FK policies (Cascade / Orphan) for all tombstoned rows.
@@ -732,7 +745,8 @@ pub fn enforce_uniqueness_tombstones(replica: &mut replication::ReplicaState) {
 /// cascade chains (grandchildren, great-grandchildren, etc.).
 ///
 /// Idempotent: rows already tombstoned or already NULL'd are no-ops.
-pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
+pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) -> BTreeSet<TableId> {
+    let mut changed = BTreeSet::new();
     let tables: Vec<String> = replica.schemas.table_names();
 
     let mut had_change = true;
@@ -740,10 +754,6 @@ pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
         had_change = false;
 
         for parent_table in &tables {
-            // Collect tombstoned row IDs in this table along with the delete
-            // version. Cascades are causal: a parent delete cascades child
-            // references that are not newer than the delete, but it must not
-            // erase a concurrent/newer child write discovered during merge.
             let tombstoned: BTreeMap<String, core::types::Version> = replica
                 .storage
                 .all_rows(parent_table)
@@ -782,10 +792,21 @@ pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
                             let Some(cell) = row.cells.get(&fk_col) else {
                                 return false;
                             };
+                            // NULL does not refer to a parent, including a text PK named "NULL".
+                            if cell.value == Value::Null {
+                                return false;
+                            }
                             let Some(delete_version) = tombstoned.get(&cell.value.to_string())
                             else {
                                 return false;
                             };
+                            // Explicit ON DELETE CASCADE uses delete-wins semantics.
+                            // A peer with a larger local clock can still be offline
+                            // when the parent disappears. A scalar timestamp cannot
+                            // establish that it observed the deletion.
+                            if matches!(policy, FkPolicy::Cascade) {
+                                return true;
+                            }
                             cell.version.peer_id == delete_version.peer_id
                                 && cell.version.counter <= delete_version.counter
                                 || cell.version.peer_id != delete_version.peer_id
@@ -819,6 +840,7 @@ pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
                                         table_id: child_table.clone(),
                                         version: version.clone(),
                                     });
+                                    changed.insert(child_table.clone());
                                     had_change = true;
                                 }
                             }
@@ -840,6 +862,7 @@ pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
                                         Cell::new(Value::Null, version.clone()),
                                     );
                                     let _ = replica.storage.upsert_row(child_table, upd);
+                                    changed.insert(child_table.clone());
                                     had_change = true;
                                 }
                             }
@@ -852,6 +875,7 @@ pub fn enforce_fk_cascades(replica: &mut replication::ReplicaState) {
             }
         }
     }
+    changed
 }
 
 fn get_delete_table_name(delete: &ast::Delete) -> CrdtResult<TableId> {

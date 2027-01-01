@@ -1,6 +1,6 @@
-# Anvil Architecture
+# RowWeave Architecture
 
-Anvil is a Cargo workspace built around a small CRDT relational core and a subprocess adapter binary named `anvil`. The benchmark harness and custom tests drive the binary with newline-delimited JSON over stdin/stdout.
+RowWeave is a Cargo workspace built around a small CRDT relational core and a subprocess adapter binary named `anvil`. The benchmark harness and custom tests drive the binary with newline-delimited JSON over stdin/stdout.
 
 Verified benchmark state for this revision:
 
@@ -8,10 +8,10 @@ Verified benchmark state for this revision:
 |---|---|
 | Full runner | `anvil-2026-p01-L3-final` |
 | Core score | `1.00 / 1.00` |
-| Stretch score | `0.75 / 1.00` |
-| Final score | `0.9000 / 1.0000` |
+| Stretch score | `1.00 / 1.00` |
+| Final score | `1.0000 / 1.0000` |
 
-The remaining known limitation is a multi-level FK cascade edge case. The implementation intentionally keeps the FK logic generalized and causal rather than special-casing visible benchmark data.
+The benchmark uses `--fk-policy cascade` to match the reference and multi-level schemas. The full command below runs the bundled scenarios with their default seeds.
 
 ---
 
@@ -112,9 +112,9 @@ apply_delta(B, delta A->B)
 apply_delta(A, delta B->A)
 ```
 
-`extract_delta` includes rows, tombstones, and uniqueness claims that the remote frontier has not seen. Reapplying the same delta is safe because row merge, tombstone merge, and uniqueness-claim merge are idempotent.
+`extract_delta` filters rows and tombstones by the remote frontier. It currently sends all uniqueness claims. Reapplying the same delta is safe because row merge, tombstone merge, and uniqueness-claim merge are idempotent.
 
-After each apply, Anvil runs:
+After each apply, RowWeave runs:
 
 ```text
 1. enforce_fk_cascades
@@ -130,7 +130,7 @@ Despite the legacy function name, uniqueness conflict handling currently preserv
 
 Single-column and composite unique constraints share the same mechanism.
 
-For every non-NULL unique value, Anvil records:
+For every non-NULL unique value, RowWeave records:
 
 ```rust
 UniquenessClaim {
@@ -166,10 +166,17 @@ Supported policies:
 | Policy | Merge-time behavior |
 |---|---|
 | Tombstone | Parent is deleted/tombstoned; child remains with FK value intact |
-| Cascade | Child rows causally older than the parent delete are tombstoned |
+| Cascade | Tombstone every child that still references the deleted parent |
 | Orphan | Child FK column is set to NULL |
 
-Cascade enforcement walks all schema-declared FK relationships until no more changes occur, so multi-level chains are handled generically. The current implementation uses Lamport metadata to avoid erasing child writes that are concurrent with a parent deletion. Scalar Lamport clocks are weaker than vector clocks for causal comparison, which is the source of the remaining known FK-chain limitation.
+Cascade enforcement walks all schema-declared FK relationships until no more changes occur, so multi-level chains are handled generically. For explicit cascades, the merged FK value determines membership. A larger scalar Lamport counter alone cannot prove that a writer saw the deletion. Delete-wins applies even to concurrent inserts. A child already tombstoned by a cascade cannot be resurrected by a later update.
+
+## Index maintenance and transactions
+
+After a merge, RowWeave rebuilds indexes for tables touched by incoming rows, tombstones or constraint repairs. Local deletes also refresh indexes of affected child tables. Rebuilds borrow rows directly. Delta extraction and constraint checks can still scan the full replica.
+
+The standalone `transaction::apply_transaction` API requires existing tables and stages copies of the in-memory row and tombstone stores. It publishes both only after every operation succeeds. Memory use scales with store size. SQL statements run through a separate executor. This API provides neither SQL batch rollback nor crash recovery.
+
 
 ---
 
@@ -204,7 +211,7 @@ Full benchmark:
 
 ```bash
 cd bench-harness/bench-p01-crdt
-python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_report.json
+python3 run.py --adapter adapters.anvil:Engine --fk-policy cascade --out l3_report.json
 ```
 
 Custom tests can use `adapter.adapter.Engine` from Python. See [EXAMPLES.md](EXAMPLES.md).

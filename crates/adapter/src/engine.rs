@@ -1,13 +1,11 @@
 //! Engine host: manages multiple peer replicas.
 //! Implements the benchmark adapter API via in-memory CRDT engine.
 
-use core::types::{Row, Value};
+use core::types::Value;
 use hashing::SnapshotHasher;
 use index::IndexManager;
 use replication::ReplicaState;
-use sql::{
-    enforce_fk_cascades, enforce_uniqueness_tombstones, is_effective_unique_winner, SqlExecutor,
-};
+use sql::{is_effective_unique_winner, reconcile_constraints, SqlExecutor};
 use std::collections::BTreeMap;
 use sync::{apply_delta, extract_delta};
 
@@ -104,36 +102,16 @@ impl EngineHost {
             extract_delta(b, &a.frontier)
         };
 
-        {
-            let (b, b_idx) = self.peers.get_mut(peer_b_id).unwrap();
-            apply_delta(b, &delta_for_b).map_err(|e| e.to_string())?;
-            // 1. FK cascades first: propagate deletions to children before resolving uniqueness.
-            //    This ensures that if a uniqueness winner is cascade-deleted, the loser promotion
-            //    (step 2) sees the winner as dead and preserves the effective winner in the same
-            //    sync cycle.
-            enforce_fk_cascades(b);
-            // 2. Tombstone uniqueness losers (auditable conflict lifecycle).
-            //    Preserves effective winners when the canonical owner is already dead.
-            enforce_uniqueness_tombstones(b);
-            // 3. Re-run FK cascades: newly tombstoned uniqueness losers may themselves be FK
-            //    parents whose children need cascading.
-            enforce_fk_cascades(b);
-            // Rebuild indexes after merge and integrity enforcement
-            for table in b.storage.table_names() {
-                let rows: Vec<Row> = b.storage.all_rows(&table).cloned().collect();
-                b_idx.rebuild_table(&table, rows.iter());
-            }
-        }
-        {
-            let (a, a_idx) = self.peers.get_mut(peer_a_id).unwrap();
-            apply_delta(a, &delta_for_a).map_err(|e| e.to_string())?;
-            enforce_fk_cascades(a);
-            enforce_uniqueness_tombstones(a);
-            enforce_fk_cascades(a);
-            for table in a.storage.table_names() {
-                let rows: Vec<Row> = a.storage.all_rows(&table).cloned().collect();
-                a_idx.rebuild_table(&table, rows.iter());
-            }
+        for (peer_id, delta) in [(peer_b_id, delta_for_b), (peer_a_id, delta_for_a)] {
+            let (replica, indexes) = self.peers.get_mut(peer_id).unwrap();
+            let changed = delta
+                .rows
+                .iter()
+                .map(|r| r.table_id.clone())
+                .chain(delta.tombstones.iter().map(|t| t.table_id.clone()))
+                .collect();
+            apply_delta(replica, &delta).map_err(|e| e.to_string())?;
+            reconcile_constraints(replica, indexes, changed);
         }
 
         Ok(())
@@ -267,5 +245,90 @@ fn json_to_value(v: &serde_json::Value) -> Value {
         serde_json::Value::String(s) => Value::Text(s.clone()),
         serde_json::Value::Bool(b) => Value::Integer(if *b { 1 } else { 0 }),
         other => Value::Text(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cascade_converges_with_concurrent_descendants_and_repeated_sync() {
+        for order in [
+            [("a", "b"), ("b", "c"), ("c", "a")],
+            [("c", "b"), ("a", "c"), ("b", "a")],
+        ] {
+            let mut host = EngineHost::new();
+            let schema = [
+                "CREATE TABLE roots (id TEXT PRIMARY KEY)".into(),
+                "CREATE TABLE branches (id TEXT PRIMARY KEY, parent TEXT REFERENCES roots(id) ON DELETE CASCADE)".into(),
+                "CREATE TABLE leaves (id TEXT PRIMARY KEY, branch TEXT REFERENCES branches(id) ON DELETE CASCADE)".into(),
+                "CREATE INDEX by_branch ON leaves(branch)".into(),
+                "CREATE TABLE notes (id TEXT PRIMARY KEY, parent TEXT REFERENCES roots(id))".into(),
+            ];
+            for peer in ["a", "b", "c"] {
+                host.open_peer(peer);
+                host.apply_schema(peer, &schema).unwrap();
+            }
+            for stmt in [
+                "INSERT INTO roots (id) VALUES ('gone')",
+                "INSERT INTO roots (id) VALUES ('safe')",
+                "INSERT INTO branches (id, parent) VALUES ('b1','gone')",
+                "INSERT INTO branches (id, parent) VALUES ('b2','safe')",
+                "INSERT INTO leaves (id, branch) VALUES ('old','b1')",
+                "INSERT INTO leaves (id, branch) VALUES ('kept','b2')",
+            ] {
+                host.execute("a", stmt, &[]).unwrap();
+            }
+            host.sync("a", "b").unwrap();
+            host.sync("a", "c").unwrap();
+            host.execute("c", "DELETE FROM roots WHERE id = 'gone'", &[])
+                .unwrap();
+            assert_eq!(
+                host.peers["c"]
+                    .1
+                    .get_index("leaves", "by_branch")
+                    .unwrap()
+                    .entry_count(),
+                1
+            );
+            // Unrelated writes advance b's clock beyond the remote deletion.
+            for stmt in [
+                "INSERT INTO notes (id, parent) VALUES ('note','gone')",
+                "INSERT INTO branches (id, parent) VALUES ('new','gone')",
+                "INSERT INTO leaves (id, branch) VALUES ('late','new')",
+            ] {
+                host.execute("b", stmt, &[]).unwrap();
+            }
+            for _ in 0..3 {
+                for (a, b) in order {
+                    host.sync(a, b).unwrap();
+                }
+            }
+            for peer in ["a", "b", "c"] {
+                let state = host.snapshot_state(peer).unwrap();
+                assert_eq!(
+                    state,
+                    serde_json::json!({
+                        "roots":[{"id":"safe"}],
+                        "branches":[{"id":"b2","parent":"safe"}],
+                        "leaves":[{"id":"kept","branch":"b2"}],
+                        "notes":[{"id":"note","parent":"gone"}]
+                    })
+                );
+                assert_eq!(
+                    host.peers[peer]
+                        .1
+                        .get_index("leaves", "by_branch")
+                        .unwrap()
+                        .all_row_ids(),
+                    ["kept"]
+                );
+                assert_eq!(
+                    host.snapshot_hash(peer).unwrap(),
+                    host.snapshot_hash("a").unwrap()
+                );
+            }
+        }
     }
 }

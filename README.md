@@ -1,6 +1,6 @@
-# CRDT-Native Relational Database
+# RowWeave · CRDT relational database
 
-Udann-RD is a multi-writer embedded relational database prototype. Each peer writes locally, syncs by exchanging CRDT deltas, and converges without a coordinator. The SQL surface is intentionally SQLite-like, while the storage layer keeps CRDT metadata for cell-level merge, tombstones, uniqueness claims, and FK policy enforcement.
+RowWeave is a multi-writer, in-memory relational database prototype. Each peer writes locally, syncs by exchanging CRDT deltas, and converges without a coordinator. The SQL surface is intentionally SQLite-like, while the storage layer keeps CRDT metadata for cell-level merge, tombstones, uniqueness claims, and FK policy enforcement.
 
 Current breakdown:
 
@@ -24,8 +24,8 @@ Prerequisites:
 Linux/macOS:
 
 ```bash
-git clone https://github.com/vimalyad/udaan-relational-database
-cd udaan-relational-database
+git clone https://github.com/vimalyad/rowweave-db
+cd rowweave-db
 
 cargo build --release -p adapter
 cd bench-harness/bench-p01-crdt
@@ -35,8 +35,8 @@ python3 run.py --adapter adapters.anvil:Engine --fk-policy tombstone --out l3_re
 Windows PowerShell:
 
 ```powershell
-git clone https://github.com/vimalyad/udaan-relational-database
-cd udaan-relational-database
+git clone https://github.com/vimalyad/rowweave-db
+cd rowweave-db
 
 cargo build --release -p adapter
 cd bench-harness\bench-p01-crdt

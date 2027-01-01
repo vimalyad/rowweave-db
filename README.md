@@ -84,6 +84,21 @@ docker run --rm rowweave-db
 
 ---
 
+## Measure sync latency and throughput
+
+From the repository root, run the same workload on a quiet machine for each revision.
+
+```sh
+cargo build --locked --release -p adapter
+python3 scripts/benchmark_sync.py --sizes 100 1000 --samples 100 --warmup 10
+```
+
+Each size populates two indexed tables with that many rows apiece. For each workload, two fresh peers perform an initial sync and ten warm-up syncs. The script measures either repeated no-op syncs or one changed row per sync. The second table stays untouched. It checks final row counts, revision and matching peer hashes.
+
+Each JSON line reports the binary profile, median and nearest-rank p95 latency in microseconds, and sequential syncs per second from total timed duration. Timing includes Python IPC and the Rust engine. It excludes setup, SQL updates, verification and network transport. Use the same binary profile for comparisons. The adapter prefers a release binary when one exists.
+
+---
+
 ## Run Your Own Testcases
 
 Use the Python adapter from a script:

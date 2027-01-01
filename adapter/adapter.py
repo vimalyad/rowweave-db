@@ -41,7 +41,6 @@ class _AnvilProcess:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            bufsize=1,  # line-buffered
         )
 
     def _send(self, cmd: dict) -> dict:
